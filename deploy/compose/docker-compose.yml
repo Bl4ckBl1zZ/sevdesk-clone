@@ -87,6 +87,7 @@ services:
       - DISABLE_BEACON=1
       - RUST_LOG=info
       - DOCUMENT_RETENTION_DELAY=172800
+      - DATABASE_UDF_USER_TIMEOUT_SECONDS=5                     # mutation/query limit (default 1 s): the Storno took 1.4–3.3 s on this host
     healthcheck:
       test: curl -f http://localhost:3210/version
       interval: 5s
