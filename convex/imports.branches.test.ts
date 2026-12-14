@@ -701,6 +701,44 @@ describe("F09 IMP-003 IMP-004 IMP-020 document batches re-check in the writing t
     expect(gs3?.correctsId).toBe(original._id);
   });
 
+  test("EC-205 SND-05 IMP-003 an imported, marked invoice exports its archived sevdesk PDF, never a re-rendered „Kopie“", async () => {
+    const { t, owner } = await setup();
+    const { importId } = await running(t, owner);
+    const contactId = await minimalContact(t, owner, importId, "contact:K-700", "Synthetik GmbH");
+    const pdfId = await fileId(t, importId, "RE-7001.pdf");
+    await t.mutation(internal.imports.commitDocumentsInternal, {
+      actorContext: actorOf(owner),
+      importId,
+      docs: [docPayload({ contact: { kind: "local", id: contactId }, pdfFileId: pdfId })],
+    });
+    const doc = (await t.run((ctx) => ctx.db.query("salesDocuments").first())) as Doc<"salesDocuments">;
+    expect(doc).toMatchObject({ imported: true, artifactStatus: "ready" });
+    expect(doc.sentAt).toBeDefined();
+    const [original] = await t.run((ctx) => ctx.db.query("documentArtifacts").collect());
+    for (const entry of ["default", "pdf", "zip"] as const) {
+      const out = await owner.action(api.documentArtifacts.exportFiles, { id: doc._id, request: { entry } });
+      expect(out.files).toEqual([
+        expect.objectContaining({ artifactId: original?._id, name: "RE-7001.pdf", sha256: original?.sha256 }),
+      ]);
+    }
+    // nothing rendered or archived: still only the imported original
+    expect(await t.run((ctx) => ctx.db.query("documentArtifacts").collect())).toHaveLength(1);
+    const audit = await t.run((ctx) =>
+      ctx.db
+        .query("auditLog")
+        .withIndex("by_entity", (q) => q.eq("entity.table", "documentExports").eq("entity.id", doc._id))
+        .collect(),
+    );
+    // SND-22: every export is audited as a plain export of the original (no reason, not „download_original“)
+    expect(audit.map((a) => a.action)).toEqual(["document.export", "document.export", "document.export"]);
+    expect(audit[0]?.diff).toMatchObject({
+      after: {
+        entry: "default",
+        files: [{ artifactId: original?._id, variant: "original", sha256: original?.sha256 }],
+      },
+    });
+  });
+
   test("E-IMP-10 EC-204 posting at import: Storno without original, other types and periods without a posting refuse", async () => {
     const { t, owner } = await setup();
     const { importId } = await running(t, owner);

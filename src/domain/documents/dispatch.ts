@@ -143,6 +143,15 @@ export function checkOriginalReexport(
   );
 }
 
+/**
+ * SND-05/DOC-32, EC-205: a marked document's default export is the "Kopie" variant — but only for documents we can
+ * re-render from their snapshot. Imported archive records (IMP-003: "never re-rendered", no snapshot) always serve
+ * their archived original PDF, without the re-export reason.
+ */
+export function exportAsCopy(input: { marked: boolean; original: boolean; rerenderable: boolean }): boolean {
+  return input.marked && !input.original && input.rerenderable;
+}
+
 /** SND-10 */
 export function checkArtifactsReady(status: "pending" | "ready" | "blocked" | undefined): Finding | null {
   if (status === "ready") return null;

@@ -87,6 +87,7 @@ const doc = (over: Record<string, unknown> = {}) => ({
   totals: { grossCents: 142_800 },
   einvoice: { decision: "MUST_E" },
   artifactStatus: "ready",
+  snapshotId: "snap1",
   sentAt: 1,
   sentOn: "2026-10-02",
   version: 3,
@@ -259,6 +260,28 @@ describe("InvoiceDetail (F04 §6.4)", () => {
       id: "d1",
       request: { entry: "zugferd_pdf", original: true, reason: "Kunde hat Original verloren" },
     });
+  });
+
+  test("EC-205 an imported, marked invoice exports its archived original: no „Kopie“, no reason dialog", async () => {
+    backend.data["invoices:get"] = detail({
+      doc: doc({ snapshotId: undefined, imported: true, einvoice: {} }),
+      artifacts: [{ _id: "f1", kind: "pdf", variant: "original", name: "RE-1009.pdf", sha256: "ab".repeat(32) }],
+      exportEntries: ["pdf"],
+    });
+    backend.result["documentArtifacts:exportFiles"] = {
+      files: [{ name: "RE-1009.pdf", url: "u" }],
+      attachments: [],
+      zipName: null,
+    };
+    renderWithIntl(<InvoiceDetail id="d1" />);
+    const u = user();
+    await u.click(screen.getByRole("button", { name: "Exportieren" }));
+    await u.click(await screen.findByRole("menuitem", { name: "PDF" }));
+    expect(screen.queryByRole("menuitem", { name: /Kopie/ })).toBeNull();
+    expect(last("documentArtifacts:exportFiles")).toEqual({ id: "d1", request: { entry: "pdf" } });
+    await u.click(screen.getByRole("button", { name: "Exportieren" }));
+    await screen.findByTestId("postal-hint");
+    expect(screen.queryByRole("menuitem", { name: "Original erneut exportieren" })).toBeNull();
   });
 
   test("MAIL-02 a mark can be retracted with a reason; retracted marks are labelled", async () => {

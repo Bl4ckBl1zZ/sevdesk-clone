@@ -5,6 +5,7 @@ import {
   checkOriginalReexport,
   defaultMarkSelection,
   effectiveMark,
+  exportAsCopy,
   exportEntriesFor,
   exportedNotMarkedDue,
   exportFileName,
@@ -241,6 +242,16 @@ describe("export (SND-05, SND-16, DOC-32, §4.10.2)", () => {
     expect(checkOriginalReexport(true, true, "")?.code).toBe("resend_original_reason");
     expect(checkOriginalReexport(true, true, "Kunde hat Original verloren")).toBeNull();
     expect(checkOriginalReexport(false, true, "")).toBeNull();
+  });
+
+  test("EC-205 SND-05 IMP-003 a marked document is exported as „Kopie“ only if it can be re-rendered", () => {
+    // own document, marked, default export → Kopie (DOC-32)
+    expect(exportAsCopy({ marked: true, original: false, rerenderable: true })).toBe(true);
+    // „Original erneut exportieren“ or not yet marked → the archived original
+    expect(exportAsCopy({ marked: true, original: true, rerenderable: true })).toBe(false);
+    expect(exportAsCopy({ marked: false, original: false, rerenderable: true })).toBe(false);
+    // sevdesk import: no snapshot, never re-rendered → the archived original PDF is served as is
+    expect(exportAsCopy({ marked: true, original: false, rerenderable: false })).toBe(false);
   });
 
   test("SND-07 the mark dialog preselects the files of the latest unmarked export", () => {

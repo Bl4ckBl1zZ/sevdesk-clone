@@ -8,6 +8,7 @@ import {
   checkArtifactsReady,
   checkOriginalReexport,
   type ExportEntry,
+  exportAsCopy,
   exportFileName,
   exportFiles as exportFileSpecs,
   zipFileName,
@@ -341,7 +342,7 @@ async function collectExportFiles(
   const original = req.original === true;
   const reasonIssue = checkOriginalReexport(input.marked, original, req.reason);
   if (reasonIssue) throw appError("resend_original_reason");
-  const copy = input.marked && !original;
+  const copy = exportAsCopy({ marked: input.marked, original, rerenderable: input.rerenderable });
   const specs = exportFileSpecs(input.format, req.entry as ExportEntry, copy);
   const files: CollectedFile[] = [];
   for (const spec of specs) {
