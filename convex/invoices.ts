@@ -978,6 +978,8 @@ export const exportInput = systemQuery({
       format: doc.einvoice.format ?? "none",
       artifactStatus: doc.artifactStatus ?? null,
       marked: doc.sentAt !== undefined,
+      // EC-205: imported archive records have no snapshot and are never re-rendered (IMP-003)
+      rerenderable: doc.snapshotId !== undefined,
       // DOC-18: attachments flagged includeInExport travel with the export bundle (SND-16)
       attachments: (doc.attachments ?? [])
         .filter((a) => a.includeInExport)

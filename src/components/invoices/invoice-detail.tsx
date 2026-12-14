@@ -38,6 +38,7 @@ import { Textarea } from "@/components/ui/textarea";
 import {
   EXPORT_ENTRY_LABELS,
   type ExportEntry,
+  exportAsCopy,
   POSTAL_HINT,
   SEND_CHANNEL_LABELS,
   SEND_CHANNELS,
@@ -285,6 +286,8 @@ function FinalActions({ data }: { data: Detail }) {
   const [mailOpen, setMailOpen] = useState(false);
   const ready = data.doc.artifactStatus === "ready";
   const marked = data.doc.sentAt !== undefined;
+  // EC-205: imported archive records have no snapshot → their export is always the archived original
+  const asCopy = exportAsCopy({ marked, original: false, rerenderable: data.doc.snapshotId !== undefined });
   const doExport = async (entry: ExportEntry, original = false, reason?: string) => {
     const r = await run(async () => {
       const res = await exportFiles({
@@ -308,10 +311,10 @@ function FinalActions({ data }: { data: Detail }) {
           {data.exportEntries.map((e) => (
             <DropdownMenuItem key={e} onClick={() => void doExport(e as ExportEntry)}>
               {EXPORT_ENTRY_LABELS[e as ExportEntry]}
-              {marked ? ` (${t("copy")})` : ""}
+              {asCopy ? ` (${t("copy")})` : ""}
             </DropdownMenuItem>
           ))}
-          {marked && (
+          {asCopy && (
             <>
               <DropdownMenuSeparator />
               <DropdownMenuItem onClick={() => setOriginalEntry((data.exportEntries[0] as ExportEntry) ?? "default")}>
