@@ -4,7 +4,7 @@ import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
 import { createApp } from "../src/server.ts";
-import { kositClient, type ProcessResult, type RunProcess } from "../src/tools.ts";
+import { type KositClient, kositClient, type ProcessResult, type RunProcess } from "../src/tools.ts";
 
 const fixtures = join(import.meta.dirname, "fixtures");
 const read = (name: string) => readFileSync(join(fixtures, name));
@@ -78,11 +78,11 @@ interface ApiBody {
 }
 const json = (res: Response) => res.json() as Promise<ApiBody>;
 
-async function app(opts: { kositUrl?: string; mustang?: RunProcess; maxBodyBytes?: number } = {}) {
-  const kositUrl = opts.kositUrl ?? (await fakeKosit());
+async function app(opts: { kositUrl?: string; kosit?: KositClient; mustang?: RunProcess; maxBodyBytes?: number } = {}) {
+  const kosit = opts.kosit ?? kositClient(opts.kositUrl ?? (await fakeKosit()));
   return listen(
     createApp({
-      kosit: kositClient(kositUrl),
+      kosit,
       mustang: opts.mustang ?? fakeMustang({}),
       versions: { tools: "2026-08-31-1", kosit: "1.6.3", xrechnungConfig: "2026-08-31", mustang: "2.26.0" },
       maxBodyBytes: opts.maxBodyBytes ?? 1024 * 1024,
@@ -198,6 +198,50 @@ describe("GET /health and routing", () => {
     const res = await fetch(`${base}/health`);
     expect(res.status).toBe(503);
     expect((await json(res)).kosit?.status).toBe("down");
+  });
+
+  test("lazy mode: 200 while KoSIT is idle, without probing (or starting) the daemon", async () => {
+    let probes = 0;
+    const kosit: KositClient = {
+      validate: async () => ({ status: 200, body: "" }),
+      health: async () => {
+        probes++;
+        return { version: "1.6.3" };
+      },
+      supervisor: { lazy: true, idleStopMs: 300_000, state: () => "idle", starts: () => 0 },
+    };
+    const base = await app({ kosit });
+    const res = await fetch(`${base}/health`);
+    expect(res.status).toBe(200);
+    expect(await json(res)).toMatchObject({
+      status: "ok",
+      kosit: { status: "idle", version: "1.6.3", mode: "lazy", idleStopMs: 300_000, starts: 0 },
+    });
+    expect(probes).toBe(0);
+  });
+
+  test("lazy mode: a daemon that should be up but does not answer is reported down, the server stays healthy", async () => {
+    const base = await app({
+      kosit: {
+        ...kositClient(await fakeKosit(false)),
+        supervisor: { lazy: true, idleStopMs: 0, state: () => "up", starts: () => 2 },
+      },
+    });
+    const res = await fetch(`${base}/health`);
+    expect(res.status).toBe(200);
+    expect(await json(res)).toMatchObject({ status: "degraded", kosit: { status: "down", mode: "lazy", starts: 2 } });
+  });
+
+  test("eager mode keeps the readiness semantics: 503 while the daemon is still starting", async () => {
+    const base = await app({
+      kosit: {
+        ...kositClient(await fakeKosit()),
+        supervisor: { lazy: false, idleStopMs: 0, state: () => "starting", starts: () => 1 },
+      },
+    });
+    const res = await fetch(`${base}/health`);
+    expect(res.status).toBe(503);
+    expect(await json(res)).toMatchObject({ status: "degraded", kosit: { status: "starting", mode: "eager" } });
   });
 
   test("unknown paths are 404, wrong methods 405", async () => {

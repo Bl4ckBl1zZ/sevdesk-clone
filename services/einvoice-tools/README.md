@@ -17,7 +17,7 @@ Internal HTTP service (02 §8) wrapping the official validators. Reached only on
 | `POST /validate/xml` | XML (UBL/CII) | `200 { acceptable, valid, scenario, errors[], warnings[], infos[], reportXml, validatorVersion, configVersion }`; `422 { error: "processing_error", … }` for unreadable input; `503` while the daemon is down |
 | `POST /validate/pdf` | PDF | `200 { valid, pdfValid, pdfaValid, pdfaFlavour, xmlValid, xmlPresent, profile, errors[], warnings[], reportXml, mustangVersion }` |
 | `POST /visualize` | XML | `text/html` (Mustang `--action visualize --language de`; fallback viewer only) |
-| `GET /health` | — | `{ status, version, kosit: { status, version }, xrechnungConfig, mustang, node }`; **503** until the KoSIT daemon is up |
+| `GET /health` | — | `{ status, version, kosit: { status, version, mode, idleStopMs, starts }, xrechnungConfig, mustang, node }`; `kosit.status` is `idle`, `starting`, `up`, `stopping` or `down`. Lazy mode: always **200** while the Node server runs. Eager mode / external daemon: **503** until the KoSIT daemon is up |
 
 Messages are `{ code, level, location, text }`; `code` is the business-rule ID (e.g. `BR-DE-15`) when available.
 `acceptable` is KoSIT's verdict (HTTP 200 + `rep:accept`) and is what ER-12 uses to block finalisation.
@@ -41,5 +41,12 @@ pointing at the downloaded artefacts (URLs in the `Dockerfile`).
 
 Environment: `PORT` (8080), `KOSIT_PORT` (8081), `KOSIT_XMX` (768m), `MUSTANG_XMX` (1g), `MUSTANG_CONCURRENCY` (2),
 `MAX_BODY_BYTES` (25 MiB), `TIMEOUT_MS` (120000), `KOSIT_START=0` to use an external daemon via `KOSIT_URL`.
+
+KoSIT lifecycle (`src/kosit.ts`): the daemon JVM (~0.5 GiB RSS) is started on the first `POST /validate/xml`
+(concurrent requests share one startup, ~5 s cold) and stopped after `KOSIT_IDLE_STOP_MS` (300000 = 5 min) without
+validations; `0` keeps it running once started. A crashed daemon is restarted by the next validation instead of
+exiting the container. `KOSIT_LAZY=false` restores the eager behaviour: start with the container, never idle out
+(unless `KOSIT_IDLE_STOP_MS` is set), restart with backoff after a crash. `KOSIT_START_TIMEOUT_MS` (90000) bounds a
+start. Callers' request timeouts must cover the cold start (Convex: 20 s, `convex/lib/einvoiceTools.ts`).
 
 Fixtures and their licences: `test/fixtures/NOTICE.md`.

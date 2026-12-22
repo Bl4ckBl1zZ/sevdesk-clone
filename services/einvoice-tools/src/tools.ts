@@ -3,6 +3,7 @@
  * call). Kept behind small interfaces so the HTTP layer is unit-testable without Java.
  */
 import { spawn } from "node:child_process";
+import type { KositSupervisor } from "./kosit.ts";
 
 export interface KositResponse {
   status: number;
@@ -13,6 +14,8 @@ export interface KositClient {
   validate(xml: Uint8Array, signal?: AbortSignal): Promise<KositResponse>;
   /** `null` when the daemon is not reachable. */
   health(): Promise<{ version: string | null } | null>;
+  /** Set when this process manages the daemon (src/kosit.ts); absent for an external daemon (KOSIT_START=0). */
+  supervisor?: Pick<KositSupervisor, "lazy" | "idleStopMs" | "state" | "starts">;
 }
 
 export function kositClient(baseUrl: string): KositClient {
