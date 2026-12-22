@@ -60,6 +60,8 @@ ENV NODE_ENV=production \
     PORT=8080 \
     HOST=0.0.0.0 \
     KOSIT_PORT=8081 \
+    KOSIT_LAZY=true \
+    KOSIT_IDLE_STOP_MS=300000 \
     KOSIT_JAR=/opt/kosit/validator.jar \
     KOSIT_CONFIG_DIR=/opt/kosit/config \
     MUSTANG_JAR=/opt/mustang/Mustang-CLI.jar \
@@ -72,7 +74,9 @@ ENV NODE_ENV=production \
 
 USER 10001:10001
 
-# The KoSIT daemon needs ~10–20 s to load the scenarios; /health is 503 until it is up.
+# KoSIT starts lazily on the first XML validation (~5 s to load the scenarios) and stops after KOSIT_IDLE_STOP_MS
+# without validations, so /health reports the Node server (200) with the daemon state as information.
+# KOSIT_LAZY=false restores the eager start; /health is then 503 until the daemon is up (hence the start period).
 HEALTHCHECK --interval=15s --timeout=5s --start-period=60s --retries=3 \
   CMD ["node", "-e", "fetch('http://127.0.0.1:8080/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
 
