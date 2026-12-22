@@ -28,14 +28,16 @@ services:
       - ACME_EMAIL=${ACME_EMAIL:?}
       - CLOUDFLARE_DNS_API_TOKEN=${CLOUDFLARE_DNS_API_TOKEN:?}
       - CONVEX_DASH_BASIC_AUTH=${CONVEX_DASH_BASIC_AUTH:?}      # bcrypt hash (caddy hash-password); single-quote it in the env
+      - GOMEMLIMIT=24MiB                                        # memory tuning: soft Go heap target
+      - GOGC=50
     volumes:
       - caddy-data:/data                                        # ACME account + wildcard certificate
       - caddy-config:/config
     networks: [default]                                         # the fork's socat proxy joins <appName>_default
+    mem_limit: 96m
     depends_on:
       web: { condition: service_healthy }
       backend: { condition: service_healthy }
-      dashboard: { condition: service_started }
     logging: *logging
 
   web:
@@ -54,6 +56,8 @@ services:
       - LOG_LEVEL=${LOG_LEVEL:-info}
       - APP_VERSION=${WEB_TAG:?}
       - CONVEX_SHA=${CONVEX_SHA:?}                                # SET-130 / AUD-020: shown and checked on the system pages
+      - NODE_OPTIONS=--max-old-space-size=128                     # memory tuning (small host)
+    mem_limit: 384m
     healthcheck:
       # Host header = app. host: proxy.ts answers unknown hosts (here 127.0.0.1) with 421 (SEC-06). node:http, because
       # fetch() may not override Host.
@@ -88,12 +92,27 @@ services:
       - RUST_LOG=info
       - DOCUMENT_RETENTION_DELAY=172800
       - DATABASE_UDF_USER_TIMEOUT_SECONDS=5                     # mutation/query limit (default 1 s): the Storno took 1.4–3.3 s on this host
+      # Memory tuning for a single-tenant instance (knob names verified in the 72ce13c binary).
+      - RUNTIME_WORKER_THREADS=4
+      - V8_THREADS=2
+      - UDF_CACHE_MAX_SIZE=16777216
+      - SOURCE_MAP_CACHE_MAX_SIZE_BYTES=10000000
+      - WRITE_LOG_SOFT_MAX_SIZE_BYTES=16777216
+      - APPLICATION_MAX_CONCURRENT_QUERIES=4
+      - APPLICATION_MAX_CONCURRENT_MUTATIONS=4
+      - APPLICATION_MAX_CONCURRENT_V8_ACTIONS=8
+      - APPLICATION_MAX_CONCURRENT_NODE_ACTIONS=4
+      - SCHEDULED_JOB_EXECUTION_PARALLELISM=2
+      - ISOLATE_IDLE_TIMEOUT_SECONDS=120
+      - POSTGRES_MAX_CONNECTIONS=10                             # postgres max_connections=25 leaves room for pg-init + probes
+      - NODE_OPTIONS=--max-old-space-size=160                   # Node action executor
+    mem_limit: 1g
     healthcheck:
       test: curl -f http://localhost:3210/version
       interval: 5s
       timeout: 5s
-      start_period: 15s
-      retries: 6
+      start_period: 60s                                         # cold start on a loaded host took > 45 s (deploy 2026-12-08)
+      retries: 12
     networks:                                                   # default: egress (Cloudflare, R2, eVatR/VIES, Claude API)
       default: { aliases: [rechnungen-backend] }
       db: {}
@@ -104,6 +123,9 @@ services:
     logging: *logging
 
   dashboard:
+    # Not started by default (memory): `docker compose --profile admin up -d dashboard` when needed;
+    # convex-dash. answers 502 while it is stopped.
+    profiles: [admin]
     image: ghcr.io/convex/convex-dashboard:${CONVEX_SHA:?}  # SAME SHA as backend (linted)
     restart: unless-stopped
     environment:
@@ -117,7 +139,12 @@ services:
   postgres:
     image: postgres:17.11
     restart: unless-stopped
-    shm_size: 256mb
+    # Memory tuning: small instance (Convex pool = POSTGRES_MAX_CONNECTIONS=10).
+    command: [postgres, -c, shared_buffers=32MB, -c, max_connections=25, -c, work_mem=2MB, -c, maintenance_work_mem=32MB,
+              -c, effective_cache_size=256MB, -c, autovacuum_max_workers=1, -c, max_worker_processes=2,
+              -c, max_parallel_workers=0, -c, max_parallel_workers_per_gather=0]
+    shm_size: 64mb
+    mem_limit: 256m
     environment:
       - POSTGRES_USER=convex
       - POSTGRES_PASSWORD=${PG_PASSWORD:?}
@@ -164,6 +191,11 @@ services:
     init: true
     environment:
       - EINVOICE_TOOLS_VERSION=${EIT_TAG:?}
+      - KOSIT_XMX=256m                                          # memory tuning (defaults 768m / 1g / 2)
+      - MUSTANG_XMX=384m
+      - MUSTANG_CONCURRENCY=1
+      - JAVA_TOOL_OPTIONS=-XX:+UseSerialGC -Djava.awt.headless=true -XX:TieredStopAtLevel=1 -XX:ReservedCodeCacheSize=32m -XX:MaxMetaspaceSize=96m -Xss512k -XX:MinHeapFreeRatio=10 -XX:MaxHeapFreeRatio=20
+    mem_limit: 1g
     networks: [tools]                                           # internal network: reachable from web + backend only, no egress
     logging: *logging
 
