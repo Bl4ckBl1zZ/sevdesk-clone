@@ -57,6 +57,26 @@ describe("SET-131 health checks", () => {
     expect(einvoiceToolsCheck(null, null, null).check).toMatchObject({ status: "error", detail: "Nicht erreichbar." });
   });
 
+  test("SET-131 einvoice-tools: a lazily started KoSIT that is idle or booting is ready on demand; down is an error", () => {
+    const body = (status: string) => ({
+      status: "ok",
+      version: "2026-08-31-1",
+      kosit: { status, version: "1.6.3", mode: "lazy" },
+      xrechnungConfig: "2026-08-31",
+      mustang: "2.26.0",
+    });
+    for (const status of ["idle", "starting", "stopping"]) {
+      expect(einvoiceToolsCheck(200, body(status), 3).check).toMatchObject({
+        status: "ok",
+        detail: "KoSIT 1.6.3 (startet bei Bedarf) · XRechnung-Konfiguration 2026-08-31 · Mustang 2.26.0",
+      });
+    }
+    expect(einvoiceToolsCheck(200, body("down"), 3).check).toMatchObject({
+      status: "error",
+      detail: "KoSIT-Validator nicht bereit.",
+    });
+  });
+
   test("SET-131 EC-185 the wildcard certificate must be valid for more than 14 days", () => {
     expect(certificateCheck(NOW + 30 * DAY, NOW)).toMatchObject({
       status: "ok",
