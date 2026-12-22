@@ -56,7 +56,7 @@ services:
       - LOG_LEVEL=${LOG_LEVEL:-info}
       - APP_VERSION=${WEB_TAG:?}
       - CONVEX_SHA=${CONVEX_SHA:?}                                # SET-130 / AUD-020: shown and checked on the system pages
-      - NODE_OPTIONS=--max-old-space-size=128                     # memory tuning (small host)
+      - NODE_OPTIONS=--max-old-space-size=192                     # memory tuning (small host)
     mem_limit: 384m
     healthcheck:
       # Host header = app. host: proxy.ts answers unknown hosts (here 127.0.0.1) with 421 (SEC-06). node:http, because
