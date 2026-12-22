@@ -61,7 +61,11 @@ export function einvoiceToolsCheck(
     mustang: b.mustang ?? "?",
   };
   const latency = latencyMs === null ? {} : { latencyMs };
-  if (httpStatus !== 200 || b.kosit?.status !== "up") {
+  const kositStatus = b.kosit?.status;
+  // The sidecar starts KoSIT lazily (services/einvoice-tools/src/kosit.ts): a daemon that is idle, booting or
+  // stopping after inactivity is ready on demand. Only "down" (or a 503) means validation is impossible.
+  const onDemand = kositStatus === "idle" || kositStatus === "starting" || kositStatus === "stopping";
+  if (httpStatus !== 200 || (kositStatus !== "up" && !onDemand)) {
     return { check: { ...base, status: "error", ...latency, detail: "KoSIT-Validator nicht bereit." }, versions };
   }
   return {
@@ -69,7 +73,7 @@ export function einvoiceToolsCheck(
       ...base,
       status: "ok",
       ...latency,
-      detail: `KoSIT ${versions.kosit} · XRechnung-Konfiguration ${versions.xrechnungConfig} · Mustang ${versions.mustang}`,
+      detail: `KoSIT ${versions.kosit}${onDemand ? " (startet bei Bedarf)" : ""} · XRechnung-Konfiguration ${versions.xrechnungConfig} · Mustang ${versions.mustang}`,
     },
     versions,
   };

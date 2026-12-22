@@ -5,7 +5,9 @@
  *   POST /validate/xml   body: XML  → KoSIT daemon      → { acceptable, errors, warnings, infos, scenario, reportXml, … }
  *   POST /validate/pdf   body: PDF  → Mustang validate  → { valid, pdfaValid, xmlValid, errors, warnings, reportXml, … }
  *   POST /visualize      body: XML  → Mustang visualize → text/html (fallback viewer only)
- *   GET  /health                    → versions; 503 while the KoSIT daemon is down
+ *   GET  /health                    → versions + KoSIT state (idle | starting | up | stopping | down).
+ *                                     Lazy mode (default): 200 whenever the Node server runs (KoSIT starts on demand).
+ *                                     Eager mode / external daemon: 503 while the KoSIT daemon is not up.
  */
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
@@ -188,11 +190,23 @@ export function createApp(opts: AppOptions): Server {
   }
 
   async function health(_req: IncomingMessage, res: ServerResponse) {
-    const kosit = await opts.kosit.health();
-    send(res, kosit ? 200 : 503, {
-      status: kosit ? "ok" : "degraded",
+    const sup = opts.kosit.supervisor;
+    const managed = sup?.state();
+    // Probe the daemon only when it should be running: /health must never start (or keep alive) a lazy daemon.
+    const probe = managed === undefined || managed === "up" ? await opts.kosit.health() : null;
+    const kositStatus = managed === undefined || managed === "up" ? (probe ? "up" : "down") : managed;
+    // Lazy mode: /health is the Node server's liveness; the daemon starts on demand, so idle/starting is healthy.
+    // Eager mode and an external daemon keep the old readiness semantics: 503 until KoSIT answers.
+    const healthy = sup?.lazy === true || kositStatus === "up";
+    send(res, healthy ? 200 : 503, {
+      status: healthy && kositStatus !== "down" ? "ok" : "degraded",
       version: opts.versions.tools,
-      kosit: { status: kosit ? "up" : "down", version: kosit?.version ?? opts.versions.kosit },
+      kosit: {
+        status: kositStatus,
+        version: probe?.version ?? opts.versions.kosit,
+        mode: sup ? (sup.lazy ? "lazy" : "eager") : "external",
+        ...(sup ? { idleStopMs: sup.idleStopMs, starts: sup.starts() } : {}),
+      },
       xrechnungConfig: opts.versions.xrechnungConfig,
       mustang: opts.versions.mustang,
       node: process.versions.node,
